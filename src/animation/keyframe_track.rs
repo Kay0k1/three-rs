@@ -422,6 +422,7 @@ impl KeyframeTrack {
 
     /// `validate()`. Three logs to `console.error`; the Rust port returns the
     /// same boolean and writes nothing.
+    #[allow(clippy::needless_range_loop)]
     pub fn validate(&self) -> bool {
         let mut valid = true;
 
