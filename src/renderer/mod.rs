@@ -1269,16 +1269,23 @@ pub struct RendererParameters {
 /// hands it. Here the choice is the target's, and there is exactly one sensible
 /// answer per target, so it is a constant rather than a parameter:
 ///
-/// * natively, `VULKAN` alone. The whole grading ladder is calibrated against
+/// * on other native targets, `VULKAN` alone. The grading ladder uses
 ///   one Mesa/Vulkan rasterizer; letting wgpu fall back to GL or to a software
 ///   adapter would silently change every reference comparison.
+/// * on Apple targets, `METAL` alone: there is no Vulkan driver to select
+///   there, and the same reasoning rules out GL. The ladder has been run on
+///   Metal (Apple M4) as well; the README says how it compares.
 /// * on wasm32, `BROWSER_WEBGPU` — `navigator.gpu`, which is the only backend
 ///   wgpu has in a browser that this port's compute passes and storage
 ///   textures can run on (WebGL2 cannot).
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_vendor = "apple")))]
 pub const BACKENDS: wgpu::Backends = wgpu::Backends::VULKAN;
 
-/// See the native `BACKENDS` above, which carries the reasoning for both.
+/// On Apple devices, use Metal for both the viewer and the renderer gates.
+#[cfg(target_vendor = "apple")]
+pub const BACKENDS: wgpu::Backends = wgpu::Backends::METAL;
+
+/// Use the browser’s WebGPU adapter on wasm32.
 #[cfg(target_arch = "wasm32")]
 pub const BACKENDS: wgpu::Backends = wgpu::Backends::BROWSER_WEBGPU;
 

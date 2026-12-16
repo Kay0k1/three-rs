@@ -26,7 +26,7 @@ use crate::textures::{
     CubeDepthTexture, CubeTexture, DataArrayTexture, DataTexture, DepthTexture, Texture,
 };
 
-pub use super::node::TextureSource;
+pub use super::node::{Interpolation, TextureSource};
 
 mod depth_aware_blur;
 mod gpgpu;
@@ -575,13 +575,37 @@ fn to_var_untagged(name: &'static str, value: NodeRef) -> NodeRef {
 
 /// `node.toVarying( name )`.
 pub fn to_varying(name: Option<&'static str>, value: NodeRef) -> NodeRef {
+    to_varying_with_interpolation(name, value, Interpolation::Default)
+}
+
+/// `varying( value, name ).setInterpolation( type, sampling )`. The choice
+/// belongs to this varying, so another use of the same input can sample it
+/// differently. Perspective interpolation requires floating-point values.
+pub fn to_varying_with_interpolation(
+    name: Option<&'static str>,
+    value: NodeRef,
+    interpolation: Interpolation,
+) -> NodeRef {
     let ty = value.ty();
-    NodeRef::new(Node::Varying(Rc::new(VaryingDef {
+    if matches!(
+        interpolation,
+        Interpolation::PerspectiveCentroid | Interpolation::PerspectiveSample
+    ) {
+        assert!(
+            matches!(ty, Type::F32 | Type::Vec2 | Type::Vec3 | Type::Vec4),
+            "three-rs: perspective interpolation requires float scalars or vectors"
+        );
+    }
+    let varying = Rc::new(VaryingDef {
         name,
         value,
         ty,
         flat: matches!(ty, Type::U32 | Type::I32),
-    })))
+    });
+    NodeRef::new(match interpolation {
+        Interpolation::Default => Node::Varying(varying),
+        mode => Node::InterpolatedVarying(varying, mode),
+    })
 }
 
 /// `outputStruct( ...members )` — `OutputStructNode`, for a material's
@@ -3809,6 +3833,19 @@ pub fn parallax_direction() -> NodeRef {
 pub fn parallax_uv(uv: impl Into<NodeRef>, scale: impl Into<NodeRef>) -> NodeRef {
     uv.into().sub(parallax_direction().mul(scale.into()))
 }
+
+/// Build [parallax_uv] with the same mapped view normal as the material.
+/// Three resolves normalView at shader build time. A graph assembled before
+/// material setup can supply that normal here for the derivative TBN frame.
+pub fn parallax_uv_with_normal(
+    uv: impl Into<NodeRef>,
+    scale: impl Into<NodeRef>,
+    normal: NodeRef,
+) -> NodeRef {
+    let _normal = push_context(|cx| cx.setup_normal = Some(normal));
+    parallax_uv(uv, scale)
+}
+
 /// `normalWorld` — `normalView` rotated out of view space.
 pub fn normal_world() -> NodeRef {
     let key = normal_key();
