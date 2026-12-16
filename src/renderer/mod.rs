@@ -4484,6 +4484,9 @@ impl Renderer {
     /// `onInit` is run when the outer kernel's pipeline is created, i.e. once
     /// for the life of the renderer, matching three's
     /// `computeNode.onInitFunction = null` after the first call.
+    ///
+    /// Returns [`Error::ComputeDispatch`] if the scalar count, the padded grid
+    /// or its flattened indices cannot be represented safely.
     pub fn compute(&mut self, flow: &ComputeFlow) -> Result<(), Error> {
         self.compute_dispatch(flow, None)
     }
@@ -4559,6 +4562,20 @@ impl Renderer {
         flow: &ComputeFlow,
         indirect: Option<&crate::core::IndirectStorageBufferAttribute>,
     ) -> Result<(), Error> {
+        let invalid_dispatch = || Error::ComputeDispatch {
+            count: flow.count,
+            workgroup_size: flow.workgroup_size,
+        };
+        if u32::try_from(flow.count).is_err()
+            || flow.workgroup_size.contains(&0)
+            || flow
+                .workgroup_size
+                .into_iter()
+                .try_fold(1u32, u32::checked_mul)
+                .is_none()
+        {
+            return Err(invalid_dispatch());
+        }
         let key = compute_flow_key(flow);
         let program = match self.compute_programs.get(&key) {
             Some(entry) if entry.is_for(flow) => entry.program.clone(),
@@ -4568,13 +4585,19 @@ impl Renderer {
                 // and never renders, which never reaches `sweep_caches()`.
                 self.compute_programs.retain(|_, entry| entry.is_live());
                 self.info.build.programs_compiled += 1;
-                let program = Rc::new(NodeBuilder::new().build_compute(flow));
+                let limit = self.device.limits().max_compute_workgroups_per_dimension;
+                let program = Rc::new(NodeBuilder::new().build_compute_for_limit(flow, limit));
                 self.compute_programs
                     .insert(key, ComputeEntry::new(flow, program.clone()));
                 program
             }
         };
 
+        // An indirect dispatch supplies its own dimensions. It can reuse
+        // this shader even if the equivalent direct grid is too large.
+        if indirect.is_none() && !program.direct_dispatch_valid {
+            return Err(invalid_dispatch());
+        }
         if self.subgroups_unsupported(program.subgroups) {
             return Ok(());
         }
