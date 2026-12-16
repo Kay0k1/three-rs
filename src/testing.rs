@@ -146,12 +146,25 @@ pub fn composite_over_page(pixels: &mut [u8], page_background: u32) {
 /// and the tests (Three's e2e reference screenshots) do.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn vendor_dir(env_var: &str, name: &str) -> std::path::PathBuf {
+    try_vendor_dir(env_var, name).expect("HOME")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn try_vendor_dir(env_var: &str, name: &str) -> Option<std::path::PathBuf> {
     match std::env::var(env_var) {
-        Ok(dir) => std::path::PathBuf::from(dir),
-        Err(_) => std::path::PathBuf::from(std::env::var("HOME").expect("HOME"))
-            .join("src/vendor")
-            .join(name),
+        Ok(dir) => Some(dir.into()),
+        Err(_) => Some(
+            std::path::PathBuf::from(std::env::var("HOME").ok()?)
+                .join("src/vendor")
+                .join(name),
+        ),
     }
+}
+
+/// Resolve the native checkout root without requiring HOME for asset-free scenes.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn try_three_js_dir() -> Option<std::path::PathBuf> {
+    try_vendor_dir("THREE_JS_DIR", "three.js")
 }
 
 /// A fixed virtual root in a browser, where there is no checkout, no `$HOME`
